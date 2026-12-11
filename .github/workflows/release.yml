@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: haunt-release
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            machine: '8664'
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            machine: 'AA64'
+          - arch: x86
+            runner: windows-2025
+            target: i686-pc-windows-msvc
+            machine: '014C'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and verify portable EXE
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          HAUNT_ARCH: ${{ matrix.arch }}
+          PE_MACHINE: ${{ matrix.machine }}
+        run: |
+          rustup toolchain install stable --profile minimal --target $env:RUST_TARGET
+          cargo +stable build --release --locked --target $env:RUST_TARGET
+          $exe = "target/$env:RUST_TARGET/release/haunt.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          $machine = [BitConverter]::ToUInt16($bytes, ($pe + 4)).ToString('X4')
+          if ($machine -ne $env:PE_MACHINE) {
+            throw "Unexpected PE machine: $machine"
+          }
+          Copy-Item $exe "haunt-windows-$env:HAUNT_ARCH.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: haunt-windows-${{ matrix.arch }}
+          path: haunt-windows-${{ matrix.arch }}.exe
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: haunt-windows-*
+          merge-multiple: true
+          path: dist
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          cd dist
+          sha256sum haunt-windows-*.exe > SHA256SUMS.txt
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Haunt v$version" \
+            --notes "Portable builds for Windows x64, ARM64 and x86. Download the EXE for your architecture and run it." \
+            haunt-windows-*.exe SHA256SUMS.txt
+

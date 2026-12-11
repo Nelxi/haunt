@@ -86,9 +86,9 @@ pub fn hide_caption_buttons(window: &impl HasWindowHandle) {
         let Some(hwnd) = hwnd(window) else { return };
         // SAFETY: valid HWND owned by this thread's event loop.
         unsafe {
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            if style & WS_SYSMENU as isize != 0 {
-                SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_SYSMENU as isize));
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            if style & WS_SYSMENU != 0 {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !WS_SYSMENU) as _);
                 SetWindowPos(
                     hwnd,
                     std::ptr::null_mut(),
@@ -126,14 +126,14 @@ pub fn set_window_opacity(window: &impl HasWindowHandle, opacity: f32) {
         let Some(hwnd) = hwnd(window) else { return };
         let opacity = opacity.clamp(0.2, 1.0);
         unsafe {
-            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
             if opacity >= 0.999 {
-                if style & WS_EX_LAYERED as isize != 0 {
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED as isize));
+                if style & WS_EX_LAYERED != 0 {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style & !WS_EX_LAYERED) as _);
                 }
             } else {
-                if style & WS_EX_LAYERED as isize == 0 {
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED as isize);
+                if style & WS_EX_LAYERED == 0 {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | WS_EX_LAYERED) as _);
                 }
                 let alpha = (opacity * 255.0).round() as u8;
                 SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
@@ -172,21 +172,21 @@ pub fn setup_overlay_window(
             let overlay_hwnd = FindWindowW(std::ptr::null(), wide.as_ptr());
             if !overlay_hwnd.is_null() {
                 SetWindowDisplayAffinity(overlay_hwnd, WDA_EXCLUDEFROMCAPTURE);
-                let ex_style = GetWindowLongPtrW(overlay_hwnd, GWL_EXSTYLE);
-                if ex_style & (WS_EX_TRANSPARENT as isize | WS_EX_LAYERED as isize)
-                    != (WS_EX_TRANSPARENT as isize | WS_EX_LAYERED as isize)
+                let ex_style = GetWindowLongPtrW(overlay_hwnd, GWL_EXSTYLE) as u32;
+                if ex_style & (WS_EX_TRANSPARENT | WS_EX_LAYERED)
+                    != (WS_EX_TRANSPARENT | WS_EX_LAYERED)
                 {
                     SetWindowLongPtrW(
                         overlay_hwnd,
                         GWL_EXSTYLE,
-                        ex_style | WS_EX_TRANSPARENT as isize | WS_EX_LAYERED as isize,
+                        (ex_style | WS_EX_TRANSPARENT | WS_EX_LAYERED) as _,
                     );
                 }
                 let alpha = (opacity.clamp(0.2, 1.0) * 255.0).round() as u8;
                 SetLayeredWindowAttributes(overlay_hwnd, 0, alpha, LWA_ALPHA);
                 if let Some(main) = main_window
                     && let Some(main_hwnd) = hwnd(main) {
-                        SetWindowLongPtrW(overlay_hwnd, GWLP_HWNDPARENT, main_hwnd as isize);
+                        SetWindowLongPtrW(overlay_hwnd, GWLP_HWNDPARENT, main_hwnd as _);
                     }
                 return true;
             }
@@ -397,7 +397,7 @@ mod tests {
             let backdrop = DWMSBT_TRANSIENTWINDOW;
             let res_backdrop = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32, (&backdrop as *const i32).cast(), 4);
 
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_LAYERED as isize);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_LAYERED as _);
             let res_layered = SetLayeredWindowAttributes(hwnd, 0, 200, LWA_ALPHA);
             assert_ne!(res_layered, 0);
 
